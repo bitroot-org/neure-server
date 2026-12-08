@@ -1,3 +1,4 @@
+const { normalizePhone, phoneUpdate } = require('../../utils/phone');
 const bcrypt = require('bcrypt');
 const crypto = require('crypto');
 const db = require('../../../config/db');
@@ -20,7 +21,7 @@ const getTeamService = async (payload) => {
     );
 
     const [rows] = await db.query(
-      `SELECT u.user_id, u.first_name, u.last_name, u.email, u.phone,
+      `SELECT u.user_id, u.first_name, u.last_name, u.email, u.phone, u.country_code,
               u.profile_url, u.job_title,
               DATE_ADD(DATE_ADD(u.created_at, INTERVAL 5 HOUR), INTERVAL 30 MINUTE) AS joined_at
        FROM users u
@@ -50,6 +51,9 @@ const inviteStaffService = async (payload) => {
       return { status: false, code: 400, message: 'name and email are required', data: null };
     }
 
+    const num = normalizePhone({ country_code: payload.country_code, phone });
+    if (!num.ok) return { status: false, code: 400, message: num.message, data: null };
+
     const [existing] = await db.query('SELECT user_id FROM users WHERE email = ?', [email]);
     if (existing && existing.length) {
       return { status: false, code: 409, message: 'Email already exists', data: null };
@@ -60,9 +64,9 @@ const inviteStaffService = async (payload) => {
     const nameParts = name.trim().split(/\s+/);
 
     const [result] = await db.query(
-      `INSERT INTO users (first_name, last_name, email, phone, password, role_id)
-       VALUES (?, ?, ?, ?, ?, 6)`,
-      [nameParts[0], nameParts.slice(1).join(' ') || '', email, phone || null, hashed]
+      `INSERT INTO users (first_name, last_name, email, phone, country_code, password, role_id)
+       VALUES (?, ?, ?, ?, ?, ?, 6)`,
+      [nameParts[0], nameParts.slice(1).join(' ') || '', email, num.phone, num.country_code, hashed]
     );
 
     await db.query(
@@ -108,20 +112,25 @@ const updateStaffService = async (payload) => {
       return { status: false, code: 404, message: 'Staff member not found', data: null };
     }
 
-    const allowed = ['first_name', 'last_name', 'phone', 'job_title'];
+    const ph = await phoneUpdate(db, staff_user_id, data);
+    if (!ph.ok) return { status: false, code: 400, message: ph.message, data: null };
+    const allowed = ['first_name', 'last_name', 'job_title'];
     const fields = []; const vals = [];
     for (const f of allowed) {
       if (data[f] !== undefined) { fields.push(`${f} = ?`); vals.push(data[f]); }
     }
-    if (!fields.length) {
+    for (const [k, v] of Object.entries(ph.set)) { fields.push(`${k} = ?`); vals.push(v); }
+    if (!fields.length && data.phone === undefined) {
       return { status: false, code: 400, message: 'No fields to update', data: null };
     }
 
-    vals.push(staff_user_id);
-    await db.query(`UPDATE users SET ${fields.join(', ')} WHERE user_id = ?`, vals);
+    if (fields.length) {
+      vals.push(staff_user_id);
+      await db.query(`UPDATE users SET ${fields.join(', ')} WHERE user_id = ?`, vals);
+    }
 
     const [rows] = await db.query(
-      'SELECT user_id, first_name, last_name, email, phone, job_title FROM users WHERE user_id = ?',
+      'SELECT user_id, first_name, last_name, email, phone, country_code, job_title FROM users WHERE user_id = ?',
       [staff_user_id]
     );
 

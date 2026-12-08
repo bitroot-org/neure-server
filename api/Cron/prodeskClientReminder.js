@@ -20,7 +20,7 @@ const sendClientSessionReminders = async () => {
     const [sessions] = await db.query(
       `SELECT ps.id, ps.client_id, ps.starts_at, ps.modality, ps.meet_url,
               TIMESTAMPDIFF(MINUTE, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 330 MINUTE), ps.starts_at) AS minutes_left,
-              u.email, u.phone, CONCAT(u.first_name, ' ', u.last_name) AS client_name,
+              u.email, u.phone, u.country_code, CONCAT(u.first_name, ' ', u.last_name) AS client_name,
               t.client_reminder_offsets, t.client_reminder_email, t.client_reminder_whatsapp,
               CONCAT(tu.first_name, ' ', tu.last_name) AS therapist_name,
               COALESCE(tb.brand_name, CONCAT(tu.first_name, ' ', tu.last_name)) AS clinic_name

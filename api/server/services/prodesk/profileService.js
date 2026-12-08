@@ -1,3 +1,4 @@
+const { phoneUpdate } = require('../../utils/phone');
 const db = require('../../../config/db');
 const { VALID_MODES } = require('../../utils/availabilityMode');
 
@@ -24,7 +25,7 @@ const getProfileService = async (payload) => {
     const { therapist_id } = payload;
 
     const [rows] = await db.query(
-      `SELECT u.user_id, u.email, u.phone, u.first_name, u.last_name, u.gender,
+      `SELECT u.user_id, u.email, u.phone, u.country_code, u.first_name, u.last_name, u.gender,
               u.date_of_birth, u.age, u.city, u.profile_url, u.job_title,
               u.accepted_terms, u.has_seen_dashboard_tour, u.last_login,
               t.id AS therapist_id, t.bio, t.specialization, t.years_of_experience,
@@ -75,9 +76,12 @@ const updateProfileService = async (payload) => {
       const userId = thRow[0].user_id;
       const [[prevNames]] = await conn.query('SELECT first_name, last_name FROM users WHERE user_id = ?', [userId]);
 
+      const ph = await phoneUpdate(conn, userId, data);
+      if (!ph.ok) { await conn.rollback(); return { status: false, code: 400, message: ph.message, data: null }; }
+
       const userMap = {
         first_name: data.first_name, last_name: data.last_name,
-        email: data.email, phone: data.phone, gender: data.gender,
+        email: data.email, ...ph.set, gender: data.gender,
         date_of_birth: data.date_of_birth, city: data.city,
         job_title: data.job_title, profile_url
       };

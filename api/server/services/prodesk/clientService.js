@@ -1,3 +1,4 @@
+const { normalizePhone, phoneUpdate } = require('../../utils/phone');
 const bcrypt = require('bcrypt');
 const db = require('../../../config/db');
 const parentConsent = require('./parentConsentService');
@@ -19,7 +20,7 @@ const getClientByIdService = async (payload) => {
     const { therapist_id, client_id } = payload;
 
     const [rows] = await db.query(
-      `SELECT pc.*, u.first_name, u.last_name, u.email, u.phone,
+      `SELECT pc.*, u.first_name, u.last_name, u.email, u.phone, u.country_code,
               CONCAT(u.first_name, ' ', u.last_name) AS name,
               (SELECT COUNT(*) FROM prodesk_sessions ps WHERE ps.client_id = pc.id) AS sessions_count,
               EXISTS(SELECT 1 FROM prodesk_parent_consents x WHERE x.client_id = pc.id AND x.verified_at IS NOT NULL) AS has_parent_consent,
@@ -65,8 +66,10 @@ const createClientService = async (payload) => {
       if (!pc.ok) return pc.response;
     }
 
-    // Normalise phone — strip all non-digits, keep country code if present
-    const cleanPhone = phone ? phone.replace(/\D/g, '') : null;
+    // Mobile number and country code are stored separately
+    const num = normalizePhone({ country_code: payload.country_code, phone });
+    if (!num.ok) return { status: false, code: 400, message: num.message, data: null };
+    const cleanPhone = num.phone;
 
     const conn = await db.getConnection();
     try {
@@ -105,9 +108,9 @@ const createClientService = async (payload) => {
         const lastName = nameParts.slice(1).join(' ') || '';
 
         const [userResult] = await conn.query(
-          `INSERT INTO users (first_name, last_name, email, phone, password, role_id, gender)
-           VALUES (?, ?, ?, ?, ?, 5, ?)`,
-          [firstName, lastName, email || null, cleanPhone || null, tempPassword, USER_GENDER[gender] || 'other']
+          `INSERT INTO users (first_name, last_name, email, phone, country_code, password, role_id, gender)
+           VALUES (?, ?, ?, ?, ?, ?, 5, ?)`,
+          [firstName, lastName, email || null, cleanPhone, num.country_code, tempPassword, USER_GENDER[gender] || 'other']
         );
         finalUserId = userResult.insertId;
       }
@@ -173,7 +176,7 @@ const getClientsService = async (payload) => {
     );
 
     const [rows] = await db.query(
-      `SELECT pc.*, u.first_name, u.last_name, u.email, u.phone,
+      `SELECT pc.*, u.first_name, u.last_name, u.email, u.phone, u.country_code,
               CONCAT(u.first_name, ' ', u.last_name) AS name,
               (SELECT COUNT(*) FROM prodesk_sessions ps WHERE ps.client_id = pc.id) AS sessions_count,
               (SELECT ps2.starts_at
@@ -241,7 +244,9 @@ const updateClientService = async (payload) => {
 
     // An emptied email/phone is stored as NULL (not '') so it never clashes with the unique email rule
     const blankToNull = (v) => (typeof v === 'string' && v.trim() === '' ? null : v);
-    const userMap = { first_name: data.first_name, last_name: data.last_name, email: blankToNull(data.email), phone: blankToNull(data.phone) };
+    const ph = await phoneUpdate(db, userId, data);
+    if (!ph.ok) return { status: false, code: 400, message: ph.message, data: null };
+    const userMap = { first_name: data.first_name, last_name: data.last_name, email: blankToNull(data.email), ...ph.set };
     const uFields = []; const uVals = [];
     for (const [k, v] of Object.entries(userMap)) {
       if (v !== undefined) { uFields.push(`${k} = ?`); uVals.push(v); }

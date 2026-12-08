@@ -1,3 +1,4 @@
+const { normalizePhone, waNumber } = require('../../utils/phone');
 const crypto = require('crypto');
 const bcrypt = require('bcrypt');
 const db = require('../../../config/db');
@@ -291,9 +292,10 @@ const confirmBookingService = async (payload) => {
       }
       const nameParts = name.trim().split(/\s+/);
       const tempPwd = await bcrypt.hash(crypto.randomBytes(8).toString('hex'), 10);
+      const num = normalizePhone({ country_code: payload.country_code, phone });
       const [uResult] = await db.query(
-        'INSERT INTO users (first_name, last_name, email, phone, password, role_id) VALUES (?, ?, ?, ?, ?, 5)',
-        [nameParts[0], nameParts.slice(1).join(' ') || '', email || null, phone || null, tempPwd]
+        'INSERT INTO users (first_name, last_name, email, phone, country_code, password, role_id) VALUES (?, ?, ?, ?, ?, ?, 5)',
+        [nameParts[0], nameParts.slice(1).join(' ') || '', email || null, num.ok ? num.phone : (phone || null), num.ok ? num.country_code : null, tempPwd]
       );
       userId = uResult.insertId;
       const [cResult] = await db.query(
@@ -563,7 +565,7 @@ const lookupBookingClientService = async ({ slug, email }) => {
     );
     if (!therapist) return { status: false, code: 404, message: 'Therapist not found', data: null };
 
-    const [[user]] = await db.query('SELECT user_id, first_name, last_name, phone FROM users WHERE email = ?', [email]);
+    const [[user]] = await db.query('SELECT user_id, first_name, last_name, phone, country_code FROM users WHERE email = ?', [email]);
     if (!user) return { status: true, code: 200, message: 'Client not found', data: { found: false } };
 
     const [[client]] = await db.query(
@@ -587,6 +589,7 @@ const lookupBookingClientService = async ({ slug, email }) => {
         already_client: !!client,
         name: `${user.first_name} ${user.last_name}`.trim(),
         phone: user.phone || '',
+        country_code: user.country_code || '',
         prices
       }
     };
@@ -651,10 +654,10 @@ const therapistIdForSlug = async (slug) => {
   );
   return t ? t.id : null;
 };
-const sendBookingParentOtpService = async ({ slug, parent_name, parent_phone, parent_email, ip_address }) => {
+const sendBookingParentOtpService = async ({ slug, parent_name, parent_phone, parent_country_code, parent_email, ip_address }) => {
   const therapist_id = await therapistIdForSlug(slug);
   if (!therapist_id) return { status: false, code: 404, message: 'Therapist not found', data: null };
-  return parentConsent.sendParentOtpService({ therapist_id, parent_name, parent_phone, parent_email, ip_address });
+  return parentConsent.sendParentOtpService({ therapist_id, parent_name, parent_phone, parent_country_code, parent_email, ip_address });
 };
 const verifyBookingParentOtpService = async ({ slug, consent_id, otp }) => {
   const therapist_id = await therapistIdForSlug(slug);
@@ -665,7 +668,7 @@ const verifyBookingParentOtpService = async ({ slug, consent_id, otp }) => {
 // A price special to a client only applies to someone who was already this therapist's client before this request
 const existingClientId = (clientRow) => (clientRow && clientRow.existed ? clientRow.id : null);
 
-const createBookingSessionService = async ({ slug, date, time, duration_min = 60, modality, email, name, phone, concern, consent_accepted, age, parent_consent_id, ip_address = null, user_agent = null, service_id = null, intake_answers = null, slots = null }) => {
+const createBookingSessionService = async ({ slug, date, time, duration_min = 60, modality, email, name, phone, concern, consent_accepted, age, parent_consent_id, country_code = null, ip_address = null, user_agent = null, service_id = null, intake_answers = null, slots = null }) => {
   try {
     email = String(email || '').trim().toLowerCase();
     if (!slug || !date || !time || !modality || !email) {
@@ -681,7 +684,7 @@ const createBookingSessionService = async ({ slug, date, time, duration_min = 60
       `SELECT t.id AS therapist_id,
               CONCAT(tu.first_name, ' ', tu.last_name) AS therapist_name,
               tu.email AS therapist_email,
-              tu.phone AS therapist_phone,
+              tu.phone AS therapist_phone, tu.country_code AS therapist_country_code,
               COALESCE(tb.brand_name, CONCAT(tu.first_name, ' ', tu.last_name)) AS clinic_name
        FROM therapists t
        JOIN users tu ON tu.user_id = t.user_id
@@ -691,7 +694,7 @@ const createBookingSessionService = async ({ slug, date, time, duration_min = 60
     );
     if (!therapistRow) return { status: false, code: 404, message: 'Therapist not found', data: null };
 
-    const { therapist_id, therapist_name, therapist_email, therapist_phone, clinic_name } = therapistRow;
+    const { therapist_id, therapist_name, therapist_email, therapist_phone, therapist_country_code, clinic_name } = therapistRow;
     let fee = 0;
 
     // ── A service was chosen: its own length, mode, price, agreement, intake form and payment rules apply ──
@@ -821,9 +824,11 @@ const createBookingSessionService = async ({ slug, date, time, duration_min = 60
         if (!name) { await conn.rollback(); return { status: false, code: 400, message: 'name is required for new clients', data: null }; }
         const nameParts = name.trim().split(/\s+/);
         const tempPwd = await bcrypt.hash(Math.random().toString(36).slice(-8), 10);
+        const num = normalizePhone({ country_code, phone });
+        if (!num.ok) { await conn.rollback(); return { status: false, code: 400, message: num.message, data: null }; }
         const [userRes] = await conn.query(
-          'INSERT INTO users (first_name, last_name, email, phone, password, role_id) VALUES (?, ?, ?, ?, ?, 5)',
-          [nameParts[0], nameParts.slice(1).join(' ') || '', email, phone ? phone.replace(/\D/g, '') : null, tempPwd]
+          'INSERT INTO users (first_name, last_name, email, phone, country_code, password, role_id) VALUES (?, ?, ?, ?, ?, ?, 5)',
+          [nameParts[0], nameParts.slice(1).join(' ') || '', email, num.phone, num.country_code, tempPwd]
         );
         userId = userRes.insertId;
       }
@@ -959,8 +964,7 @@ const createBookingSessionService = async ({ slug, date, time, duration_min = 60
       // WhatsApp to therapist
       if (therapist_phone) {
         try {
-          const digits = therapist_phone.replace(/\D/g, '');
-          const phone_e164 = digits.startsWith('91') && digits.length === 12 ? digits : `91${digits}`;
+          const phone_e164 = waNumber(therapist_country_code, therapist_phone);
           const formatLabel = modality === 'video' ? 'Video' : 'In Person';
           await NotificationService.sendWhatsAppNotification({
             to: phone_e164,
@@ -968,7 +972,7 @@ const createBookingSessionService = async ({ slug, date, time, duration_min = 60
             variables: [
               therapist_name,                             // {{1}} Hi *{{1}}*
               clientName,                                 // {{2}} Client
-              `${email}${phone ? ' / ' + phone : ''}`,   // {{3}} Contact
+              `${email}${phone ? ' / +' + (waNumber(country_code, phone) || phone) : ''}`,   // {{3}} Contact
               formattedTime,                              // {{4}} Date & Time
               `${formatLabel} · ${duration_min} min`,    // {{5}} Format
             ],

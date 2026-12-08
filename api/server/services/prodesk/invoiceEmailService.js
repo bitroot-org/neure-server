@@ -1,3 +1,4 @@
+const { waNumber } = require('../../utils/phone');
 const puppeteer = require('puppeteer');
 const axios = require('axios');
 const { s3Client } = require('../../../config/s3Client');
@@ -355,7 +356,7 @@ const sendInvoiceWhatsApp = async ({ invoice, client, therapist, pdfUrl }) => {
     console.log('No phone number for client — skipping WhatsApp');
     return;
   }
-  const to = rawPhone.startsWith('91') ? rawPhone : `91${rawPhone}`;
+  const to = waNumber(client.country_code, client.phone);
   const dueDate = invoice.due_date
     ? new Date(invoice.due_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
     : 'N/A';
