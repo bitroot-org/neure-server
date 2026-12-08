@@ -1,3 +1,4 @@
+const { waNumber } = require('../server/utils/phone');
 const cron = require('node-cron');
 const db = require('../config/db');
 const NotificationService = require('../server/services/notificationsAndAnnouncements/notificationService');
@@ -13,7 +14,7 @@ const sendTherapistSessionReminders = async () => {
       `SELECT ps.id, ps.starts_at, ps.modality, ps.meet_url,
               CONCAT(cu.first_name, ' ', cu.last_name) AS client_name,
               CONCAT(tu.first_name, ' ', tu.last_name) AS therapist_name,
-              tu.email AS therapist_email, tu.phone AS therapist_phone,
+              tu.email AS therapist_email, tu.phone AS therapist_phone, tu.country_code AS therapist_country_code,
               COALESCE(tb.brand_name, CONCAT(tu.first_name, ' ', tu.last_name)) AS clinic_name
        FROM prodesk_sessions ps
        JOIN prodesk_clients pc ON pc.id = ps.client_id
@@ -45,8 +46,7 @@ const sendTherapistSessionReminders = async () => {
       }
 
       if (s.therapist_phone) {
-        const digits = s.therapist_phone.replace(/\D/g, '');
-        const phone_e164 = digits.startsWith('91') && digits.length === 12 ? digits : `91${digits}`;
+        const phone_e164 = waNumber(s.therapist_country_code, s.therapist_phone);
         // 'therapist_session_reminder' is not an actually-registered MSG91
         // template (confirmed via the template dashboard — it silently never
         // delivers), so this reuses the real, approved 'session_scheduled'

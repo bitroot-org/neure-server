@@ -1,3 +1,4 @@
+const { waNumber } = require('../../utils/phone');
 const db = require('../../../config/db');
 const { applyParentContact } = require('./clientContact');
 const { touchClient } = require('./clientActivity');
@@ -195,7 +196,7 @@ const saveResourceToLibraryService = async (payload) => {
 
 const fetchClientForSend = async (clientId) => {
   const [rows] = await db.query(
-    `SELECT u.user_id, u.first_name, u.last_name, u.email, u.phone
+    `SELECT u.user_id, u.first_name, u.last_name, u.email, u.phone, u.country_code
      FROM prodesk_clients pc JOIN users u ON u.user_id = pc.user_id WHERE pc.id = ?`,
     [clientId]
   );
@@ -288,7 +289,7 @@ const sendResourceEmail = async ({ resource, client, therapist }) => {
 const sendResourceWhatsApp = async ({ resource, client, therapist, therapist_id }) => {
   const rawPhone = (client.phone || '').replace(/\D/g, '');
   if (!rawPhone) throw new Error('Client has no phone number on file');
-  const to = rawPhone.startsWith('91') ? rawPhone : `91${rawPhone}`;
+  const to = waNumber(client.country_code, client.phone);
 
   // WhatsApp renders template links as raw plain text, so the long signed S3
   // URL shows up huge and ugly — shorten it. Falls back to the real URL if

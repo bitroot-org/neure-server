@@ -1,3 +1,4 @@
+const { waNumber } = require('../../utils/phone');
 const db = require('../../../config/db');
 const { modesForModality } = require('../../utils/availabilityMode');
 const { touchClient, touchClientBySession } = require('./clientActivity');
@@ -62,7 +63,7 @@ const sendSessionScheduledMessages = async ({ therapist_id, client_id, session_i
   const sent = { email: false, whatsapp: false };
   try {
     const [clientRow] = await db.query(
-      `SELECT u.phone, u.email,
+      `SELECT u.phone, u.country_code, u.email,
               CONCAT(u.first_name, ' ', u.last_name) AS client_name,
               CONCAT(tu.first_name, ' ', tu.last_name) AS therapist_name,
               tu.user_id AS therapist_user_id,
@@ -78,7 +79,7 @@ const sendSessionScheduledMessages = async ({ therapist_id, client_id, session_i
 
     if (clientRow && clientRow.length) {
       await applyParentContact(client_id, clientRow[0]);
-      const { phone, email, client_name, therapist_name, therapist_user_id, clinic_name } = clientRow[0];
+      const { phone, country_code, email, client_name, therapist_name, therapist_user_id, clinic_name } = clientRow[0];
       const formattedTime = formatISTWallClock(starts_at);
       const notifMeta = { session_id: session_id, client_id };
 
@@ -110,8 +111,7 @@ const sendSessionScheduledMessages = async ({ therapist_id, client_id, session_i
       // WhatsApp
       if (phone) {
         sent.whatsapp = true;
-        const digits = phone.replace(/\D/g, '');
-        const phone_e164 = digits.startsWith('91') && digits.length === 12 ? digits : `91${digits}`;
+        const phone_e164 = waNumber(country_code, phone);
         await NotificationService.sendWhatsAppNotification({
           to: phone_e164,
           templateName: 'session_scheduled',
@@ -138,7 +138,7 @@ const sendSessionScheduledMessages = async ({ therapist_id, client_id, session_i
 const sendMultipleScheduledMessages = async ({ therapist_id, client_id, sessions }) => {
   try {
     const [clientRow] = await db.query(
-      `SELECT u.phone, u.email, u.user_id AS client_user_id,
+      `SELECT u.phone, u.country_code, u.email, u.user_id AS client_user_id,
               CONCAT(u.first_name, ' ', u.last_name) AS client_name,
               CONCAT(tu.first_name, ' ', tu.last_name) AS therapist_name,
               COALESCE(tb.brand_name, CONCAT(tu.first_name, ' ', tu.last_name)) AS clinic_name
@@ -150,7 +150,7 @@ const sendMultipleScheduledMessages = async ({ therapist_id, client_id, sessions
        WHERE pc.id = ?`, [therapist_id, client_id]);
     if (!clientRow || !clientRow.length) return;
     await applyParentContact(client_id, clientRow[0]);
-    const { phone, email, client_user_id, client_name, therapist_name, clinic_name } = clientRow[0];
+    const { phone, country_code, email, client_user_id, client_name, therapist_name, clinic_name } = clientRow[0];
     const list = sessions.map((c) => ({
       sessionTime: formatISTWallClock(c.starts_at), startISO: c.starts_at, durationMin: c.duration_min || 60, meetUrl: c.meet_url || null, modality: c.modality,
     }));
@@ -165,8 +165,7 @@ const sendMultipleScheduledMessages = async ({ therapist_id, client_id, sessions
       await NotificationService.sendMultipleSessionsScheduledEmail({ toEmail: email, toName: client_name, therapistName: therapist_name, clinicName: clinic_name, sessions: list, meta: notifMeta });
     }
     if (phone) {
-      const digits = phone.replace(/\D/g, '');
-      const phone_e164 = digits.startsWith('91') && digits.length === 12 ? digits : `91${digits}`;
+      const phone_e164 = waNumber(country_code, phone);
       const sameLink = list.every((x) => x.meetUrl && x.meetUrl === list[0].meetUrl);
       const linkText = sameLink ? list[0].meetUrl : (list.some((x) => x.meetUrl) ? 'Shared before each session' : 'Not applicable (in person)');
       const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -355,7 +354,7 @@ const createSessionBatchService = async (payload) => {
     (async () => {
     try {
       const [clientRow] = await db.query(
-        `SELECT u.phone, u.email,
+        `SELECT u.phone, u.country_code, u.email,
                 CONCAT(u.first_name, ' ', u.last_name) AS client_name,
                 CONCAT(tu.first_name, ' ', tu.last_name) AS therapist_name,
                 tu.user_id AS therapist_user_id,
@@ -370,7 +369,7 @@ const createSessionBatchService = async (payload) => {
       );
       if (clientRow && clientRow.length) {
         await applyParentContact(client_id, clientRow[0]);
-        const { phone, email, client_name, therapist_name, therapist_user_id, clinic_name } = clientRow[0];
+        const { phone, country_code, email, client_name, therapist_name, therapist_user_id, clinic_name } = clientRow[0];
         const list = created.map((c, i) => ({
           sessionTime: formatISTWallClock(c.starts_at || sessions[i].starts_at),
           startISO: c.starts_at || sessions[i].starts_at,
@@ -396,8 +395,7 @@ const createSessionBatchService = async (payload) => {
         }
 
         if (phone) {
-          const digits = phone.replace(/\D/g, '');
-          const phone_e164 = digits.startsWith('91') && digits.length === 12 ? digits : `91${digits}`;
+          const phone_e164 = waNumber(country_code, phone);
           const sameLink = list.every(x => x.meetUrl && x.meetUrl === list[0].meetUrl);
           const linkText = sameLink ? list[0].meetUrl : (list.some(x => x.meetUrl) ? 'Shared before each session' : 'Not applicable (in person)');
           // Dedicated MSG91 template "multiple_sessions_scheduled":
@@ -476,7 +474,7 @@ const approveBookingRequestService = async (payload) => {
 
     const [[session]] = await db.query(
       `SELECT ps.id, ps.status, ps.starts_at, ps.duration_min, ps.modality, ps.client_id, ps.purchase_id,
-              u.phone, u.email, u.user_id AS client_user_id,
+              u.phone, u.country_code, u.email, u.user_id AS client_user_id,
               CONCAT(u.first_name, ' ', u.last_name) AS client_name,
               CONCAT(tu.first_name, ' ', tu.last_name) AS therapist_name,
               COALESCE(tb.brand_name, CONCAT(tu.first_name, ' ', tu.last_name)) AS clinic_name
@@ -568,8 +566,7 @@ const approveBookingRequestService = async (payload) => {
       }
 
       if (session.phone) {
-        const digits = session.phone.replace(/\D/g, '');
-        const phone_e164 = digits.startsWith('91') && digits.length === 12 ? digits : `91${digits}`;
+        const phone_e164 = waNumber(session.country_code, session.phone);
         await NotificationService.sendWhatsAppNotification({
           to: phone_e164,
           templateName: 'session_scheduled',
@@ -912,7 +909,7 @@ const rescheduleSessionService = async (payload) => {
     // a request that is not approved yet has not been confirmed to the client, so moving one of its times sends nothing: the approval tells them
     if (notify && session.status !== 'pending') try {
       const [[clientRow]] = await db.query(
-        `SELECT u.email, u.first_name, u.user_id, u.phone
+        `SELECT u.email, u.first_name, u.user_id, u.phone, u.country_code
          FROM prodesk_clients pc JOIN users u ON pc.user_id = u.user_id
          WHERE pc.id = ?`, [session.client_id]
       );
@@ -940,8 +937,7 @@ const rescheduleSessionService = async (payload) => {
           user_id: clientRow.user_id
         });
         if (clientRow.phone) {
-          const digits = clientRow.phone.replace(/\D/g, '');
-          const phone_e164 = digits.startsWith('91') && digits.length === 12 ? digits : `91${digits}`;
+          const phone_e164 = waNumber(clientRow.country_code, clientRow.phone);
           // Reuses the already-approved "session_scheduled" WhatsApp template
           // (client name, therapist, time, meet link) rather than requiring
           // a new template to be registered/approved in MSG91.
@@ -1154,7 +1150,7 @@ const sendSessionReminderService = async (payload) => {
               u.email, CONCAT(u.first_name, ' ', u.last_name) AS client_name,
               CONCAT(tu.first_name, ' ', tu.last_name) AS therapist_name,
               COALESCE(tb.brand_name, CONCAT(tu.first_name, ' ', tu.last_name)) AS clinic_name,
-              u.phone
+              u.phone, u.country_code
        FROM prodesk_sessions ps
        JOIN prodesk_clients pc ON pc.id = ps.client_id
        JOIN users u ON u.user_id = pc.user_id

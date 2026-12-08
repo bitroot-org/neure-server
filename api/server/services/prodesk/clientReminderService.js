@@ -1,3 +1,4 @@
+const { waNumber } = require('../../utils/phone');
 const db = require('../../../config/db');
 const NotificationService = require('../notificationsAndAnnouncements/notificationService');
 const { formatISTWallClock } = require('../../utils/dateHelper');
@@ -9,7 +10,7 @@ const DEFAULT_REMINDER_MINUTES = 1440;
 const FORMAT_LABEL = { video: 'Video', in_person: 'In person', phone: 'Phone' };
 
 // Sends ONE reminder (email + WhatsApp) to the client of a session.
-// `s` needs: id, starts_at, modality, meet_url, client_name, email, phone, therapist_name, clinic_name.
+// `s` needs: id, starts_at, modality, meet_url, client_name, email, phone, country_code, therapist_name, clinic_name.
 // Each channel is independent — one failing never stops the other. Never throws.
 const sendClientReminder = async (s, channels = { email: true, whatsapp: true }) => {
   const sent = { email: false, whatsapp: false };
@@ -35,8 +36,7 @@ const sendClientReminder = async (s, channels = { email: true, whatsapp: true })
 
   try {
     if (channels.whatsapp && s.phone) {
-      const digits = String(s.phone).replace(/\D/g, '');
-      const phone_e164 = digits.startsWith('91') && digits.length === 12 ? digits : `91${digits}`;
+      const phone_e164 = waNumber(s.country_code, s.phone);
       // MSG91 template "session_reminder_client":
       // {{1}} client name, {{2}} therapist, {{3}} date & time, {{4}} session format, {{5}} session link
       sent.whatsapp = await NotificationService.sendWhatsAppNotification({

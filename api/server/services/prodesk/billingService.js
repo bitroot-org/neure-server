@@ -1,3 +1,4 @@
+const { waNumber } = require('../../utils/phone');
 const db = require('../../../config/db');
 const { applyParentContact } = require('./clientContact');
 const RazorpayService = require('./razorpayService');
@@ -140,7 +141,7 @@ const createInvoiceService = async (payload) => {
 
 const fetchClientInfo = async (clientId) => {
   const [rows] = await db.query(
-    `SELECT u.user_id, u.first_name, u.last_name, u.email, u.phone
+    `SELECT u.user_id, u.first_name, u.last_name, u.email, u.phone, u.country_code
      FROM prodesk_clients pc JOIN users u ON u.user_id = pc.user_id WHERE pc.id = ?`,
     [clientId]
   );
@@ -408,7 +409,7 @@ const sendInvoiceService = async (payload) => {
         customer: {
           name: `${client.first_name} ${client.last_name}`,
           email: client.email,
-          contact: client.phone
+          contact: waNumber(client.country_code, client.phone) || undefined
         },
         lineItems: invoice.line_items,
         taxAmount: invoice.tax,

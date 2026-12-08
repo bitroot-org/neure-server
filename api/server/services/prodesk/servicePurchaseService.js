@@ -31,7 +31,7 @@ const MODALITIES = { online: ['video'], in_person: ['in_person'], both: ['video'
 const BASE_SELECT = `
   SELECT p.*,
          s.name AS service_name, s.session_mode, s.duration_min, s.payment_method,
-         CONCAT_WS(' ', u.first_name, u.last_name) AS client_name, u.email AS client_email, u.phone AS client_phone,
+         CONCAT_WS(' ', u.first_name, u.last_name) AS client_name, u.email AS client_email, u.phone AS client_phone, u.country_code AS client_country_code,
          (SELECT COUNT(*) FROM prodesk_sessions x WHERE x.purchase_id = p.id AND x.status IN ${CONSUMING}) AS sessions_used,
          (SELECT COUNT(*) FROM prodesk_sessions x WHERE x.purchase_id = p.id AND x.status = 'completed') AS sessions_completed,
          (p.valid_until IS NOT NULL AND p.valid_until < UTC_TIMESTAMP()) AS past_validity,

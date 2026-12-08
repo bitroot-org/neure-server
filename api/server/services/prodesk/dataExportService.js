@@ -89,7 +89,7 @@ const safe = (s, fallback = 'Client') => String(s || '').replace(/[^A-Za-z0-9]+/
 
 const buildAllDataZip = async ({ therapist_id }) => {
   const [clients] = await db.query(
-    `SELECT pc.id, CONCAT(u.first_name, ' ', u.last_name) AS name, u.email, u.phone, pc.age, pc.gender, pc.city,
+    `SELECT pc.id, CONCAT(u.first_name, ' ', u.last_name) AS name, u.email, u.country_code, u.phone, pc.age, pc.gender, pc.city,
             pc.emergency_contact, pc.status, pc.start_date, pc.presenting_concerns, pc.treatment_given, pc.default_fee, pc.created_at
      FROM prodesk_clients pc JOIN users u ON u.user_id = pc.user_id
      WHERE pc.therapist_id = ? AND pc.is_confirmed = 1 AND pc.deleted_at IS NULL ORDER BY pc.id`,
@@ -122,7 +122,7 @@ const buildAllDataZip = async ({ therapist_id }) => {
   );
 
   const files = [
-    { name: 'clients.csv', data: toCsv(['id', 'name', 'email', 'phone', 'age', 'gender', 'city', 'emergency_contact', 'status', 'start_date', 'presenting_concerns', 'treatment_given', 'default_fee', 'created_at'], clients) },
+    { name: 'clients.csv', data: toCsv(['id', 'name', 'email', 'country_code', 'phone', 'age', 'gender', 'city', 'emergency_contact', 'status', 'start_date', 'presenting_concerns', 'treatment_given', 'default_fee', 'created_at'], clients) },
     { name: 'sessions.csv', data: toCsv(['id', 'client', 'session_number', 'title', 'starts_at', 'duration_min', 'modality', 'status', 'fee'], sessions) },
     { name: 'invoices.csv', data: toCsv(['invoice_number', 'client', 'issue_date', 'due_date', 'subtotal', 'tax_percent', 'tax', 'total', 'currency', 'status', 'paid_at', 'notes'], invoices) }
   ];

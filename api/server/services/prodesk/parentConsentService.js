@@ -1,3 +1,4 @@
+const { normalizePhone, waNumber } = require('../../utils/phone');
 const crypto = require('crypto');
 const db = require('../../../config/db');
 const NotificationService = require('../notificationsAndAnnouncements/notificationService');
@@ -19,19 +20,20 @@ const WHATSAPP_TEMPLATE = 'parent_consent_otp';
 const hashOtp = (otp) => crypto.createHash('sha256').update(`${otp}:${process.env.JWT_SECRET || ''}`).digest('hex');
 const isMinor = (age) => age !== undefined && age !== null && age !== '' && Number(age) < ADULT_AGE;
 const cleanPhone10 = (p) => String(p || '').replace(/\D/g, '').slice(-10);
-const isTherapistsOwnNumber = async (therapist_id, phone) => {
-  const [[t]] = await db.query('SELECT u.phone FROM therapists t JOIN users u ON u.user_id = t.user_id WHERE t.id = ?', [therapist_id]);
-  return !!(t && cleanPhone10(t.phone) && cleanPhone10(t.phone) === phone);
+const isTherapistsOwnNumber = async (therapist_id, country_code, phone) => {
+  const [[t]] = await db.query('SELECT u.phone, u.country_code FROM therapists t JOIN users u ON u.user_id = t.user_id WHERE t.id = ?', [therapist_id]);
+  return !!(t && waNumber(t.country_code, t.phone) === waNumber(country_code, phone));
 };
 
-const sendParentOtpService = async ({ therapist_id, parent_name, parent_phone, parent_email = null, ip_address = null }) => {
+const sendParentOtpService = async ({ therapist_id, parent_name, parent_phone, parent_country_code = null, parent_email = null, ip_address = null }) => {
   try {
     const name = String(parent_name || '').trim();
-    const phone = cleanPhone10(parent_phone);
+    const checked = normalizePhone({ country_code: parent_country_code, phone: parent_phone });
+    const { phone, country_code } = checked;
     if (name.length < 2) return { status: false, code: 400, message: "Please enter the parent's name.", data: null };
-    if (phone.length !== 10) return { status: false, code: 400, message: "Please enter the parent's 10-digit mobile number.", data: null };
+    if (!checked.ok || !phone) return { status: false, code: 400, message: checked.message || "Please enter the parent's mobile number.", data: null };
     // The therapist cannot give their own number as the parent's (they would be consenting to themselves)
-    if (await isTherapistsOwnNumber(therapist_id, phone)) {
+    if (await isTherapistsOwnNumber(therapist_id, country_code, phone)) {
       return { status: false, code: 400, message: "The parent's mobile number cannot be your own number.", data: null };
     }
     const email = String(parent_email || '').trim().toLowerCase() || null;
@@ -61,9 +63,9 @@ const sendParentOtpService = async ({ therapist_id, parent_name, parent_phone, p
 
     const otp = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
     const [r] = await db.query(
-      `INSERT INTO prodesk_parent_consents (therapist_id, parent_name, parent_phone, parent_email, otp_hash, otp_expires_at, ip_address)
-       VALUES (?, ?, ?, ?, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? MINUTE), ?)`,
-      [therapist_id, name, phone, email, hashOtp(otp), OTP_MINUTES, ip_address]
+      `INSERT INTO prodesk_parent_consents (therapist_id, parent_name, parent_phone, parent_country_code, parent_email, otp_hash, otp_expires_at, ip_address)
+       VALUES (?, ?, ?, ?, ?, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? MINUTE), ?)`,
+      [therapist_id, name, phone, country_code, email, hashOtp(otp), OTP_MINUTES, ip_address]
     );
 
     // Fire-and-forget: a slow or failing WhatsApp provider never blocks the therapist
@@ -73,7 +75,7 @@ const sendParentOtpService = async ({ therapist_id, parent_name, parent_phone, p
         [therapist_id]
       );
       await NotificationService.sendWhatsAppNotification({
-        to: `91${phone}`,
+        to: waNumber(country_code, phone),
         templateName: WHATSAPP_TEMPLATE,
         variables: [name, t ? t.name : 'your therapist', otp],
         meta: { parent_consent_id: r.insertId }

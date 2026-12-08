@@ -1,3 +1,4 @@
+const { normalizePhone } = require('../../utils/phone');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
@@ -204,7 +205,7 @@ const generateReferralCode = (firstName, userId) => {
 const registerService = async (payload) => {
   try {
     console.log('Payload in registerService::>>', payload);
-    const { first_name, last_name = '', email, password, phone, referral_code, consent_accepted, profession = null, ip_address = null, user_agent = null } = payload;
+    const { first_name, last_name = '', email, password, phone, referral_code, consent_accepted, profession = null, country_code = null, ip_address = null, user_agent = null } = payload;
 
     if (!first_name || !email || !password) {
       return { status: false, code: 400, message: 'first_name, email and password are required', data: null };
@@ -262,7 +263,8 @@ const registerService = async (payload) => {
     const firstName = first_name.trim();
     const lastName = (last_name || '').trim();
     const hashed = await bcrypt.hash(password, 10);
-    const cleanPhone = phone ? phone.replace(/\D/g, '') : null;
+    const num = normalizePhone({ country_code, phone });
+    if (!num.ok) return { status: false, code: 400, message: num.message, data: null };
 
     const conn = await db.getConnection();
     let userId;
@@ -270,8 +272,8 @@ const registerService = async (payload) => {
       await conn.beginTransaction();
 
       const [userResult] = await conn.query(
-        'INSERT INTO users (first_name, last_name, email, phone, password, role_id, is_active) VALUES (?, ?, ?, ?, ?, 4, 0)',
-        [firstName, lastName, email, cleanPhone, hashed]
+        'INSERT INTO users (first_name, last_name, email, phone, country_code, password, role_id, is_active) VALUES (?, ?, ?, ?, ?, ?, 4, 0)',
+        [firstName, lastName, email, num.phone, num.country_code, hashed]
       );
       userId = userResult.insertId;
 
